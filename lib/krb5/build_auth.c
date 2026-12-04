@@ -179,7 +179,10 @@ _krb5_build_authenticator (krb5_context context,
 	ade.ad_data.length = len;
 	ade.ad_data.data = buf;
 
+	/* add_AuthorizationData() copies the element, so buf stays ours. */
 	ret = add_AuthorizationData(auth.authorization_data, &ade);
+	free(buf);
+	buf = NULL;
 	if (ret)
 	    goto fail;
     }
