@@ -63,6 +63,7 @@
     HeimCredGlobalCTX.decryptData = ksDecryptData;
     HeimCredGlobalCTX.managedAppManager = self.mockManagedAppManager;
     HeimCredGlobalCTX.useUidMatching = NO;
+    HeimCredGlobalCTX.disableNTLMReflectionDetection = NO;
     HeimCredGlobalCTX.verifyAppleSigned = verifyAppleSignedMock;
     HeimCredGlobalCTX.sessionExists = sessionExistsMock;
     HeimCredGlobalCTX.saveToDiskIfNeeded = saveToDiskIfNeededMock;
@@ -89,6 +90,7 @@
     _HeimCredRegisterKerberos();
     _HeimCredRegisterKerberosAcquireCred();
     _HeimCredRegisterNTLM();
+    _HeimCredRegisterNTLMReflection();
     
     CFRELEASE_NULL(HeimCredCTX.globalSchema);
     
@@ -100,7 +102,10 @@
     _HeimCredInitCommon();
     CFRELEASE_NULL(HeimCredCTX.sessions);
     HeimCredCTX.sessions = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    
+
+    CFRELEASE_NULL(HeimCredCTX.challenges);
+    HeimCredCTX.challenges = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
     //always start clean
     NSError *error;
     [[NSFileManager defaultManager] removeItemAtPath:archivePath error:&error];
@@ -135,6 +140,27 @@
     
     XCTAssertTrue(worked, "Credential should be created successfully");
     
+    CFDictionaryRef attributes;
+    worked = [GSSCredTestUtil fetchCredential:self.peer uuid:uuid returningDictionary:&attributes];
+    XCTAssertTrue(worked, "Credential should be fetched successfully using it's uuid");
+
+    CFRELEASE_NULL(attributes);
+    CFRELEASE_NULL(uuid);
+}
+
+//add credential and fetch it after failing to write to disk
+- (void)testCreatingAndFetchingCredentialKeyError {
+    HeimCredGlobalCTX.isMultiUser = NO;
+    HeimCredGlobalCTX.useUidMatching = NO;
+    HeimCredGlobalCTX.encryptData = encryptDataNULLMock;  // this returns nil for the encrypted data
+    [GSSCredTestUtil freePeer:self.peer];
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+
+    CFUUIDRef uuid = NULL;
+    BOOL worked = [GSSCredTestUtil createCredentialAndCache:self.peer name:@"test@EXAMPLE.COM" returningCacheUuid:&uuid];
+
+    XCTAssertTrue(worked, "Credential should be created successfully");
+
     CFDictionaryRef attributes;
     worked = [GSSCredTestUtil fetchCredential:self.peer uuid:uuid returningDictionary:&attributes];
     XCTAssertTrue(worked, "Credential should be fetched successfully using it's uuid");
@@ -406,12 +432,8 @@
     NSArray *items;
     worked = [GSSCredTestUtil queryAllKerberos:self.peer returningArray:&items];
     XCTAssertTrue(worked, "Credential should be fetched successfully as a managed app");
-#if TARGET_OS_IOS
     XCTAssertEqual(items.count, 1, "The managed app should find the credential");
-#else
-    XCTAssertEqual(items.count, 0, "All apps should be considered unmanaged when not iOS");
-#endif
-    
+
     [GSSCredTestUtil freePeer:self.peer];
     self.peer = [GSSCredTestUtil createPeer:@"com.apple.bar" identifier:0];
     worked = [GSSCredTestUtil queryAllKerberos:self.peer returningArray:&items];
@@ -443,11 +465,7 @@
     NSArray *items;
     worked = [GSSCredTestUtil queryAllKerberos:self.peer returningArray:&items];
     XCTAssertTrue(worked, "Credential should be fetched successfully as a managed app");
-#if TARGET_OS_IOS
     XCTAssertEqual(items.count, 1, "The managed app should find the credential");
-#else
-    XCTAssertEqual(items.count, 0, "All apps should be considered unmanaged when not iOS");
-#endif
     
     [GSSCredTestUtil freePeer:self.peer];
     self.peer = [GSSCredTestUtil createPeer:@"com.apple.bar" identifier:0];
@@ -2011,6 +2029,108 @@
     CFRELEASE_NULL(tgt);
     CFRELEASE_NULL(afterAttributes);
 }
+
+- (void)testUpdatingCredUUIDShouldFail
+{
+
+    HeimCredGlobalCTX.isMultiUser = NO;
+    HeimCredGlobalCTX.useUidMatching = YES;
+    _currentUid = 501;
+    [GSSCredTestUtil freePeer:self.peer];
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+
+    CFUUIDRef uuid = NULL;
+    BOOL worked = [GSSCredTestUtil createCredentialAndCache:self.peer name:@"test@EXAMPLE.COM" returningCacheUuid:&uuid];
+    XCTAssertTrue(worked, "Credential was created successfully");
+
+    NSDictionary *attributes = @{(id)kHEIMAttrUUID:(id)CFBridgingRelease(CFUUIDCreate(NULL))};
+    uint64_t result = [GSSCredTestUtil setAttributes:self.peer uuid:uuid attributes:(__bridge CFDictionaryRef)(attributes) returningDictionary:NULL];
+    XCTAssertEqual(result, kHeimCredErrorUpdateNotAllowed, "Updating the credentail UUID should not be allowed.");
+
+    CFRELEASE_NULL(uuid);
+}
+
+- (void)testNTLMCreateFetch
+{
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+    
+    CFDictionaryRef replyAttributes;
+    bool worked = [GSSCredTestUtil createNTLMCredential:self.peer returningDictionary:&replyAttributes];
+    XCTAssertTrue(worked, "Credential should be created successfully");
+
+    XCTAssertNil(CFDictionaryGetValue(replyAttributes, kHEIMAttrData), "the NTLM hash should not be in the response");
+
+    CFRELEASE_NULL(replyAttributes);
+}
+
+- (void)testNTLMChallenge
+{
+
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+
+    uint8_t challenge[8] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+
+    BOOL worked = [GSSCredTestUtil addNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(worked, "Challenge should be created successfully");
+
+    BOOL match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(match, "Challenge should exist");
+
+    uint8_t not_challenge[8] = { 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01 };
+
+    match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:not_challenge];
+    XCTAssertFalse(match, "Challenge should not exist");
+
+}
+
+- (void)testDisableNTLMChallengeDetection
+{
+
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+
+    uint8_t challenge[8] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+
+    BOOL worked = [GSSCredTestUtil addNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(worked, "Challenge should be created successfully");
+
+    BOOL match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(match, "Challenge should exist");
+
+    HeimCredGlobalCTX.disableNTLMReflectionDetection = YES;
+
+    match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertFalse(match, "Challenge should not exist");
+
+}
+
+- (void)testNTLMChallengeLoadSave
+{
+
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+
+    uint8_t challenge[8] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+
+    BOOL worked = [GSSCredTestUtil addNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(worked, "Challenge should be created successfully");
+
+    BOOL match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(match, "Challenge should exist");
+
+    [GSSCredTestUtil freePeer:self.peer];
+
+    CFRELEASE_NULL(HeimCredCTX.challenges);
+    HeimCredCTX.challenges = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+    readCredCache();
+
+    self.peer = [GSSCredTestUtil createPeer:@"com.apple.fake" identifier:0];
+    
+    match = [GSSCredTestUtil checkNTLMChallenge:self.peer challenge:challenge];
+    XCTAssertTrue(match, "Challenge should exist after load");
+
+}
+
+
 
 // mocks
 

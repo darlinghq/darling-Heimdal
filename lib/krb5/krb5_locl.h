@@ -202,6 +202,7 @@ struct _krb5_krb_auth_data;
 #include <der.h>
 
 #include <krb5.h>
+#include <krb5cf-protos.h>
 #include <krb5_err.h>
 #include <asn1_err.h>
 #ifdef PKINIT
@@ -219,10 +220,6 @@ extern const char _krb5_wellknown_lkdc[];
 
 #define ALLOC(X, N) (X) = calloc((N), sizeof(*(X)))
 #define ALLOC_SEQ(X, N) do { (X)->len = (N); ALLOC((X)->val, (N)); } while(0)
-
-#ifndef __func__
-#define __func__ "unknown-function"
-#endif
 
 #define krb5_einval(context, argnum) _krb5_einval((context), __func__, (argnum))
 
@@ -338,6 +335,7 @@ typedef struct krb5_context_data {
 #define KRB5_CTX_F_HOMEDIR_ACCESS		4
 #define KRB5_CTX_F_SOCKETS_INITIALIZED          8
 #define KRB5_CTX_F_RD_REQ_IGNORE		16
+#define KRB5_CTX_F_PROCESS_FORK_SAFE		32
     struct send_to_kdc *send_to_kdc;
 #ifdef PKINIT
     hx509_context hx509ctx;

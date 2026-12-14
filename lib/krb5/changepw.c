@@ -474,7 +474,7 @@ change_password_loop(krb5_context	context,
 	pid = audit_token_to_pid(auditToken);
     }
 #endif
-    if (delegate_bundle) {
+    if (delegate_bundle && (context->flags & KRB5_CONTEXT_FLAG_FORK_SAFE) == 0) {
 	//ONLY set the delegate identifier when it doesn't match the current process.
 	CFBundleRef appBundle = CFBundleGetMainBundle();
 	if (appBundle) {
@@ -571,7 +571,7 @@ krb5_change_password (krb5_context	context,
 /**
  * Change password using creds.
  *
- * @param context a Keberos context
+ * @param context a Kerberos context
  * @param creds The initial kadmin/passwd for the principal or an admin principal
  * @param newpw The new password to set
  * @param targprinc For most callers should pass NULL in this
@@ -635,7 +635,7 @@ krb5_set_password(krb5_context context,
  * Change password using a credential cache that contains an initial
  * credential or an admin credential.
  * 
- * @param context a Keberos context
+ * @param context a Kerberos context
  * @param ccache the credential cache to use to find the
  *        kadmin/changepw principal.
  * @param newpw The new password to set

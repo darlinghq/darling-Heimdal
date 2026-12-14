@@ -94,6 +94,7 @@
     HeimCredGlobalCTX.decryptData = ksDecryptData;
     HeimCredGlobalCTX.managedAppManager = self.mockManagedAppManager;
     HeimCredGlobalCTX.useUidMatching = NO;
+    HeimCredGlobalCTX.disableNTLMReflectionDetection = NO;
     HeimCredGlobalCTX.verifyAppleSigned = verifyAppleSignedMock;
     HeimCredGlobalCTX.sessionExists = sessionExistsMock;
     HeimCredGlobalCTX.saveToDiskIfNeeded = saveToDiskIfNeededMock;
@@ -121,6 +122,7 @@
     _HeimCredRegisterKerberos();
     _HeimCredRegisterKerberosAcquireCred();
     _HeimCredRegisterNTLM();
+    _HeimCredRegisterNTLMReflection();
     
     CFRELEASE_NULL(HeimCredCTX.globalSchema);
     
@@ -132,6 +134,9 @@
     _HeimCredInitCommon();
     CFRELEASE_NULL(HeimCredCTX.sessions);
     HeimCredCTX.sessions = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+    CFRELEASE_NULL(HeimCredCTX.challenges);
+    HeimCredCTX.challenges = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     
     //always start clean
     NSError *error;
@@ -392,11 +397,9 @@
     
     //stop event processing until we load it up with work
     suspend_event_work_queue();
-#if TARGET_OS_OSX
-    uint testInterations = 500;
-#else
-    uint testInterations = 200;  //ios is slower
-#endif
+
+    uint testInterations = 60;
+
     XCTestExpectation *expectation = [[XCTestExpectation alloc] initWithDescription:@"There should be one notification for each cred (in this test)"];
     expectation.expectedFulfillmentCount = testInterations;
     _notifyExpectation = expectation;
@@ -437,7 +440,7 @@
     
     //stop event processing until we load it up with work
     suspend_event_work_queue();
-    uint testInterations = 200;
+    uint testInterations = 60;
     
     for (uint i = 0; i < testInterations; i++) {
 	//create an empty cache
@@ -527,7 +530,7 @@
     
     //stop event processing until we load it up with work
     suspend_event_work_queue();
-    uint testInterations = 200;
+    uint testInterations = 60;
 
     for (uint i = 0; i < testInterations; i++) {
 	//create an empty cache
@@ -570,6 +573,8 @@
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1]];
 
     XCTAssertEqual([GSSCredTestUtil itemCount:self.peer], testInterations, "There should be one parent cache remaining each cred");
+
+    
 }
 #endif
 

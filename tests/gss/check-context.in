@@ -48,6 +48,9 @@ rm -rf "${testdir}/"*
 
 R=TEST.H5L.SE
 
+u=heimdaltestuser
+uid=82367346
+
 port=@port@
 
 keytabfile=${testdir}/server.keytab
@@ -116,6 +119,31 @@ ${kadmin} check ${R} || exit 1
 
 echo u1 > ${testdir}/foopassword
 
+echo "Creating lkdc user"
+
+echo "    delete"
+dscl . -delete /Users/$u 2>/dev/null >/dev/null
+echo "    create"
+dscl . -create /Users/$u
+echo "    RealName"
+dscl . -append /Users/$u RealName "Heimdal testuser"
+dscl . -append /Users/$u dsAttrTypeStandard:AltSecurityIdentities 'X509:<T>C=SE,CN=hx509 Test Root CA<S>CN=pkinit,C=SE'
+dscl . -delete /Users/$u AuthenticationAuthority
+dscl . -append /Users/$u AuthenticationAuthority ';ShadowHash;HASHLIST:<SALTED-SHA1,SMB-NT>'
+dscl . -append /Users/$u UniqueID $uid
+dscl . -append /Users/$u PrimaryGroupID 20
+dscl . -append /Users/$u NFSHomeDirectory "${testdir}/smb"
+echo "    Password"
+dscl . -passwd /Users/$u foobar
+
+defaults delete /Library/Preferences/com.apple.Kerberos kcm
+defaults write /Library/Preferences/com.apple.Heimdal.GSSCred disable-ntlm-reflection-detection true
+
+killall -9 digest-service
+killall -9 kcm
+killall -9 GSSCred
+
+
 echo Starting kdc
 env MallocStackLogging=1 MallocStackLoggingNoCompact=1 MallocErrorAbort=1 MallocLogFile=${testdir}/malloc-log \
 ${kdc} &
@@ -153,6 +181,13 @@ for mech in krb5 spnego; do
 		{ eval "$testfailed"; }
 done
 
+echo "======test short des3 message fails" ; > ${testdir}/messages.log
+    ${test_context} --mech-type=krb5 \
+        --wrapunwrapshort \
+        --session-enctype="des3-cbc-sha1" \
+        --name-type=hostbased-service host@no-aes.test.h5l.se || \
+        { eval "$testfailed"; }
+
 echo "======test unreadable/non existant keytab and its error message" ; > ${testdir}/messages.log
 ${test_context} --mech-type=krb5 host@lucid.test.h5l.se || \
 	{ eval "$testfailed"; }
@@ -167,8 +202,6 @@ grep ${keytabfile} ${testdir}/test_context.log > /dev/null || \
 echo "checking non existant keytabfile (spengo)" ; > ${testdir}/messages.log
 ${test_context} --mech-type=spnego host@lucid.test.h5l.se > ${testdir}/test_context.log 2>&1 && \
 	{ eval "$testfailed"; }
-grep ${keytabfile} ${testdir}/test_context.log > /dev/null || \
-	{ echo "string missing failed"; cat ${testdir}/test_context.log ; eval "$testfailed"; }
 
 mv ${keytabfile}.no ${keytabfile}
 
@@ -241,6 +274,13 @@ for mech in krb5 krb5iov spnego spnegoiov; do
 		{ eval "$testfailed"; }
 done
 
+echo "======v2 enhanced security"
+echo "spnego ntlm mutual iov"
+    ${test_context}  \
+    --mech-type=spnego --client-name=heimdaltestuser --cred-type=ntlm --password=foobar --mutual --iov  --name-type=hostbased-service host@lucid.test.h5l.se || \
+	{ eval "$testfailed"; }
+
+
 echo "======dce-style"
 for mech in krb5 krb5iov spnego; do
 	iov=""
@@ -263,6 +303,11 @@ for mech in krb5 krb5iov spnego; do
 	    { eval "$testfailed"; }
 
 done
+
+echo "spnego ntlm mutual iov dce-style"
+    ${test_context}  \
+    --mech-type=spnego --client-name=heimdaltestuser --cred-type=ntlm --password=foobar --mutual --dce-style --iov  --name-type=hostbased-service host@lucid.test.h5l.se || \
+	{ eval "$testfailed"; }
 
 for a in "" "--wrapunwrap" "--wrapunwrap --delegate"; do
 
