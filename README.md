@@ -2,7 +2,7 @@
 
 ## Upstream URL
 
-https://github.com/apple-oss-distributions/Heimdal/tree/Heimdal-597.140.2
+https://github.com/apple-oss-distributions/Heimdal/tree/Heimdal-710.100.4
 
 ## Updating Source
 
