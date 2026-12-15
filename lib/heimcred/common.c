@@ -55,7 +55,6 @@ HEIMCRED_CONST(CFTypeRef, kHEIMTargetName);
  */
 
 HeimCredContext HeimCredCTX;
-typedef struct HeimCredEventContext_s *HeimCredEventContextRef;
 
 /*
  *
@@ -234,10 +233,11 @@ _HeimCredInitCommon(void)
 	    HeimCredCTX.heid = _CFRuntimeRegisterClass(&HeimCredEventContextClass);
 #endif
 
-	    HeimCredCTX.queue = dispatch_queue_create("HeimCred", NULL);
+	    HeimCredCTX.queue = dispatch_queue_create("HeimCred", DISPATCH_QUEUE_SERIAL);
 
 #if HEIMCRED_SERVER
 	    HeimCredCTX.sessions = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	    HeimCredCTX.challenges = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 #else
 	    HeimCredCTX.items = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 #endif
