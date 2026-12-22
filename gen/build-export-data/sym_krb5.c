@@ -514,6 +514,7 @@ const void *krb5_sym_export[] = {
 (const void *)krb5_parse_nametype,
 (const void *)krb5_passwd_result_to_string,
 (const void *)krb5_plugin_register,
+(const void *)krb5_plugin_register_module,
 (const void *)krb5_prepend_config_files,
 (const void *)krb5_prepend_config_files_default,
 (const void *)krb5_principal_compare,

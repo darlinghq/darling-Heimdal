@@ -37,12 +37,15 @@
 
 #include <TargetConditionals.h>
 #include <Foundation/Foundation.h>
+#ifndef DARLING
 #import <CoreAnalytics/CoreAnalytics.h>
+#endif
 
 void
 _krb5_stat_ASREQ(krb5_context context, krb5_enctype userEnctype,
 		 krb5_enctype asEnctype, const char *type, int fast)
 {
+#ifndef DARLING
     @autoreleasepool {
 	AnalyticsSendEventLazy(@"com.apple.GSS.Kerberos", ^NSDictionary<NSString *,NSObject *> * _Nullable {
 	    return @{
@@ -53,4 +56,5 @@ _krb5_stat_ASREQ(krb5_context context, krb5_enctype userEnctype,
 	    };
 	});
     }
+#endif
 }

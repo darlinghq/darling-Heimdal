@@ -53,6 +53,10 @@
 #define XCACHE_IS_API_CACHE 1
 #define KRB5_DEFAULT_CCTYPE (&krb5_xcc_api_ops)
 
+#ifdef DARLING
+/* for the host's KCM socket */
+#define HAVE_KCM 1
+#endif
 #define HAVE_XCC 1
 #define HAVE_OPENDIRECTORY 1
 #define HAVE_CDSA 1

@@ -563,6 +563,7 @@ _krb5_parse_name_flags
 _krb5_parse_nametype
 _krb5_passwd_result_to_string
 _krb5_plugin_register
+_krb5_plugin_register_module
 _krb5_prepend_config_files
 _krb5_prepend_config_files_default
 _krb5_principal_compare

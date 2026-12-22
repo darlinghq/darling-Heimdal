@@ -44,6 +44,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <signal.h>
+#ifndef _MALLOC_TYPED
+#define _MALLOC_TYPED(override, type_param_pos)
+#endif
 
 #define ROKEN_LIB_FUNCTION
 #define ROKEN_LIB_CALL

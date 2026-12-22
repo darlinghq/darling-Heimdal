@@ -129,6 +129,11 @@ _krb5_auth_con_setup_pfs(krb5_context context,
     struct ccrng_state *rng = ccDRBGGetRngState();
     struct _krb5_pfs_data *pfs = NULL;
 
+#ifdef DARLING
+    /* corecrypto's X25519 and P-256 are stubs: never negotiate PFS. */
+    return 0;
+#endif
+
     _krb5_debugx(context, 20, "Setting up PFS for auth context");
 
     pfs = calloc(1, sizeof(*pfs));
@@ -228,7 +233,11 @@ pfs_make_share_secret(krb5_context context,
 	if (ret)
 	    goto out;
 
+#ifdef DARLING
+	int rc = cccurve25519(
+#else
 	int rc = cccurve25519_with_rng(rng,
+#endif
 		     shared_secret.data,
 		     pfs->x25519priv,
 		     peer->public_key.data);
@@ -626,6 +635,13 @@ _krb5_pfs_rd_req(krb5_context context,
     ret = _krb5_auth_con_setup_pfs(context, auth_context, auth_context->keyblock->keytype);
     if (ret)
 	goto fail;
+
+#ifdef DARLING
+    if (auth_context->pfs == NULL) {
+	free_KRB5_PFS_PROPOSE(&pp);
+	return 0;
+    }
+#endif
 
     for (n = 0; n < pp.selections.len && selected == NULL; n++) {
 	if (pp.selections.val[n].group == KRB5_PFS_X25519 && (auth_context->pfs->config & PFS_X25519))

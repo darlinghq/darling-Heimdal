@@ -38,7 +38,12 @@
 #include "heimcred.h"
 #include "heimbase.h"
 #include "scram.h"
+#ifdef DARLING
+/* Exported by Security, but its header is not in the SDK. */
+extern CFAllocatorRef SecCFAllocatorZeroize(void);
+#else
 #import <Security/SecCFAllocator.h>
+#endif
 
 OM_uint32
 _gss_scram_have_cred(OM_uint32 *minor,

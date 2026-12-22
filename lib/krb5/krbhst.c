@@ -948,6 +948,17 @@ srv_find_realm(krb5_context context, struct krb5_krbhst_data *handle,
 
     heim_retain(query);
 
+#ifdef DARLING
+    /* The record attributes need a newer mDNSResponder than Darling's. */
+    error = DNSServiceQueryRecord(&client,
+				  dnsFlags | kDNSServiceFlagsShareConnection,
+				  dns_service_id,
+				  query->domain,
+				  kDNSServiceType_SRV,
+				  kDNSServiceClass_IN,
+				  SRVQueryCallback,
+				  query);
+#else
     error = DNSServiceQueryRecordWithAttribute(&client,
 				  dnsFlags | kDNSServiceFlagsShareConnection,
 				  dns_service_id,
@@ -957,6 +968,7 @@ srv_find_realm(krb5_context context, struct krb5_krbhst_data *handle,
 				  &kDNSServiceAttrAllowFailover,
 				  SRVQueryCallback,
 				  query);
+#endif
     if (error == kDNSServiceErr_NoError) {
 
 	if (dispatch_semaphore_wait((dispatch_semaphore_t)query->sema,  dispatch_time(DISPATCH_TIME_NOW, 10ull * NSEC_PER_SEC))) {
