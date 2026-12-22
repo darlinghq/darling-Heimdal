@@ -568,7 +568,7 @@ GSSCreateName(__nonnull CFTypeRef name, __nonnull gss_const_OID name_type, __nul
     if (CFGetTypeID(name) == CFStringGetTypeID()) {
 	buffer.value = rk_cfstring2cstring(name);
 	if (buffer.value == NULL)
-	    return GSS_S_FAILURE;
+	    return GSS_C_NO_NAME;
 	buffer.length = strlen((char *)buffer.value);
 	free_data = 1;
     } else if (CFGetTypeID(name) == CFDataGetTypeID()) {
