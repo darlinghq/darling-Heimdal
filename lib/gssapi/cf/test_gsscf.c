@@ -45,6 +45,19 @@ run_tests(void)
     dispatch_semaphore_t sema = dispatch_semaphore_create(0);
     CFErrorRef error = NULL;
 
+    printf("[TEST] create name\n");
+
+    /* a lone surrogate has no UTF-8 form, so the conversion fails */
+    UniChar surrogate = 0xd800;
+    CFStringRef bad = CFStringCreateWithCharacters(NULL, &surrogate, 1);
+    if (GSSCreateName(bad, GSS_C_NT_USER_NAME, NULL) != NULL) {
+	printf("[FAIL] create name\n");
+	exit(1);
+    }
+    CFRelease(bad);
+
+    printf("[PASS] create name\n");
+
     printf("[TEST] add\n");
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
