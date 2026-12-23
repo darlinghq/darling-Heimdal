@@ -62,6 +62,11 @@
 #define gss_iter_OID gss_OID
 #endif
 
+/* outside the packing below, which would change the layout of system structs */
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 /* Compatiblity with MIT Kerberos on the Mac */
 #if defined(__APPLE__) && (defined(__ppc__) || defined(__ppc64__) || defined(__i386__) || defined(__x86_64__))
 #pragma pack(push,2)
@@ -390,8 +395,6 @@ extern GSSAPI_LIB_VARIABLE gss_buffer_desc __gss_c_attr_local_login_user;
  */
 
 #ifdef __APPLE__
-
-#include <CoreFoundation/CoreFoundation.h>
 
 #define kGSSICPassword			CFSTR("kGSSICPassword")
 #define kGSSICCertificate		CFSTR("kGSSICCertificate")
