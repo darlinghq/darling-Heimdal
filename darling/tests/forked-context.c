@@ -2,6 +2,7 @@
 // A process that was forked without exec can create a Kerberos context, before and after its parent has made one.
 #include <Heimdal/krb5.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -22,7 +23,12 @@ static int inChild(void)
 int main(void)
 {
 	krb5_context context;
-	int before = inChild(), parent = krb5_init_context(&context), after = inChild();
+	int before, parent, after;
+
+	unsetenv("KRB5_CONFIG"); // Darling's launcher may set it, and then the default files aren't used
+	before = inChild();
+	parent = krb5_init_context(&context);
+	after = inChild();
 
 	printf("%s: child before the parent: %d\n", before ? "FAIL" : "PASS", before);
 	printf("%s: parent: %d\n", parent ? "FAIL" : "PASS", parent);
