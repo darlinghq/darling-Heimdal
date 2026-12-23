@@ -342,8 +342,9 @@ _expand_resources(krb5_context context, PTYPE param, const char *postfix, char *
 {
     char path[MAXPATHLEN];
 
+    /* no path, so that the caller skips it: 0 without one means out of memory there */
     if (context->flags & KRB5_CONTEXT_FLAG_FORK_SAFE) {
-	return 0;
+	return KRB5_CONFIG_BADFORMAT;
     }
     
     CFBundleRef appBundle = CFBundleGetMainBundle();
