@@ -151,6 +151,7 @@ query_release(void *ctx)
 	    heim_release(query->array[n]);
 	}
 	free(query->array);
+	query->len = 0;
     }
 #endif
     heim_release(query->handle);
@@ -947,6 +948,8 @@ srv_find_realm(krb5_context context, struct krb5_krbhst_data *handle,
 
     heim_retain(query);
 
+#ifdef DARLING
+    /* The record attributes need a newer mDNSResponder than Darling's. */
     error = DNSServiceQueryRecord(&client,
 				  dnsFlags | kDNSServiceFlagsShareConnection,
 				  dns_service_id,
@@ -955,6 +958,17 @@ srv_find_realm(krb5_context context, struct krb5_krbhst_data *handle,
 				  kDNSServiceClass_IN,
 				  SRVQueryCallback,
 				  query);
+#else
+    error = DNSServiceQueryRecordWithAttribute(&client,
+				  dnsFlags | kDNSServiceFlagsShareConnection,
+				  dns_service_id,
+				  query->domain,
+				  kDNSServiceType_SRV,
+				  kDNSServiceClass_IN,
+				  &kDNSServiceAttrAllowFailover,
+				  SRVQueryCallback,
+				  query);
+#endif
     if (error == kDNSServiceErr_NoError) {
 
 	if (dispatch_semaphore_wait((dispatch_semaphore_t)query->sema,  dispatch_time(DISPATCH_TIME_NOW, 10ull * NSEC_PER_SEC))) {
@@ -1202,10 +1216,14 @@ parse_hostspec(krb5_context context,
 void
 _krb5_free_krbhst_info(krb5_krbhst_info *hi)
 {
-    if (hi->ai != NULL)
+    if (hi->ai != NULL) {
 	freeaddrinfo(hi->ai);
-    if (hi->path)
+	hi->ai = NULL;
+    }
+    if (hi->path) {
 	free(hi->path);
+	hi->path = NULL;
+    }
     free(hi);
 }
 
@@ -1255,7 +1273,7 @@ append_host_hostinfo(krb5_context context, struct krb5_krbhst_data *kd, struct k
 	       h->port == host->port &&
 	       strcasecmp(h->hostname, host->hostname) == 0)
 	    {
-		_krb5_debugx(context, 10, "dropping dup KDC host: %s:%d (proto %d)", h->hostname, h->port, h->proto);
+		_krb5_debugx(context, 10, "dropping dup KDC host: %s:%d (proto %u)", h->hostname, h->port, h->proto);
 		_krb5_free_krbhst_info(host);
 		host = NULL;
 	    }
@@ -1508,7 +1526,7 @@ fallback_get_hosts(krb5_context context, struct krb5_krbhst_data *kd,
 	return 0;
     }
 
-    _krb5_debugx(context, 2, "fallback lookup %d for realm %s (service %s)",
+    _krb5_debugx(context, 2, "fallback lookup %u for realm %s (service %s)",
 		kd->fallback_count, kd->realm, serv_string);
 
     /*
@@ -1525,7 +1543,7 @@ fallback_get_hosts(krb5_context context, struct krb5_krbhst_data *kd,
     if(kd->fallback_count == 0)
 	ret = asprintf(&host, "%s.%s.", serv_string, kd->realm);
     else
-	ret = asprintf(&host, "%s-%d.%s.",
+	ret = asprintf(&host, "%s-%u.%s.",
 		       serv_string, kd->fallback_count, kd->realm);
 
     if (ret < 0 || host == NULL)
@@ -1644,6 +1662,19 @@ add_locate(void *ctx, int type, struct sockaddr *addr)
     return 0;
 }
 
+static krb5_error_code
+add_locate_string(void *ctx, const char *source)
+{
+    struct krb5_krbhst_data *kd = ctx;
+    int ret;
+
+    ret = append_host_string(kd->context, kd, "plugin", source, kd->def_port, kd->port);
+    if (ret)
+	return ret;
+
+    return 0;
+}
+
 struct plctx {
     enum locate_service_type type;
     struct krb5_krbhst_data *kd;
@@ -1656,7 +1687,10 @@ plcallback(krb5_context context,
 {
     const krb5plugin_service_locate_ftable *locate = plug;
     struct plctx *plctx = userctx;
-    
+
+    if (locate->minor_version >= KRB5_PLUGIN_LOCATE_VERSION_3 && locate->lookup_host_string != NULL)
+	return locate->lookup_host_string(plugctx, plctx->flags, plctx->type, plctx->kd->realm, 0, 0, add_locate_string, plctx->kd);
+
     if (locate->minor_version >= KRB5_PLUGIN_LOCATE_VERSION_2)
 	return locate->lookup(plugctx, plctx->flags, plctx->type, plctx->kd->realm, 0, 0, add_locate, plctx->kd);
     
@@ -1908,10 +1942,15 @@ krbhost_dealloc(void *ptr)
 	next = h->next;
 	_krb5_free_krbhst_info(h);
     }
-    if (handle->hostname)
+    handle->hosts = NULL;
+    if (handle->hostname) {
 	free(handle->hostname);
-    if (handle->sitename)
+	handle->hostname = NULL;
+    }
+    if (handle->sitename) {
 	free(handle->sitename);
+	handle->sitename = NULL;
+    }
 #if __APPLE__
     if (handle->main_sd) {
 	DNSServiceRef client = handle->main_sd;
@@ -1922,13 +1961,18 @@ krbhost_dealloc(void *ptr)
 	});
     }
 #endif
-    if (handle->srv_queue)
+    if (handle->srv_queue) {
 	heim_queue_release(handle->srv_queue);
-    if (handle->addrinfo_queue)
+	handle->srv_queue = NULL;
+    }
+    if (handle->addrinfo_queue) {
 	heim_queue_release(handle->addrinfo_queue);
+	handle->addrinfo_queue = NULL;
+    }
     HEIMDAL_MUTEX_destroy(&handle->mutex);
 
     free(handle->realm);
+    handle->realm = NULL;
 }
 
 static struct krb5_krbhst_data*

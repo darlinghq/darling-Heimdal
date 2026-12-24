@@ -890,7 +890,7 @@ p11_init(hx509_context context,
 	goto out;
     }
 
-
+    
     ret2 = (*getFuncs)(&p->funcs);
     if (ret2) {
 	ret = HX509_PKCS11_LOAD;

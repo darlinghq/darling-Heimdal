@@ -40,6 +40,7 @@
 #import <launch_priv.h>
 #import <bsm/libbsm.h>
 #import <bsm/audit.h>
+#import <bsm/audit_kevents.h>
 #import <bsm/audit_session.h>
 #include <sandbox.h>
 
@@ -66,6 +67,8 @@
 #import "GSSCredHelper.h"
 #import "GSSCredHelperClient.h"
 #import "GSSCredXPCHelperClient.h"
+
+#include <CoreFoundation/CFXPCBridge.h>
 
 #define _PATH_KCM_CONF	    SYSCONFDIR "/kcm.conf"
 
@@ -243,6 +246,27 @@ static void executeOnRunQueue(dispatch_block_t block)
     dispatch_async(runQueue, block);
 }
 
+static void debugTrace(os_log_t logger, xpc_object_t event, uid_t sessionID, NSString *source, NSString *message) {
+    NSDictionary *dictionary = CFBridgingRelease(_CFXPCCreateCFObjectFromXPCObject(event));
+    NSMutableDictionary *objectDictionary = [dictionary mutableCopy];
+    NSDictionary *attributes = objectDictionary[@"attributes"];
+    if (attributes) {
+	objectDictionary[@"attributes"] = nil;
+	CFErrorRef error = NULL;
+	CFStringRef mechName = GetValidatedValue((__bridge CFDictionaryRef)(attributes), kHEIMAttrType, CFStringGetTypeID(), &error);
+	if (mechName) {
+	    struct HeimMech *mech = (struct HeimMech *)CFDictionaryGetValue(HeimCredCTX.mechanisms, mechName);
+	    if (mech) {
+		objectDictionary[@"attributes"] = CFBridgingRelease(mech->traceCallback((__bridge CFDictionaryRef)attributes));
+	    }
+	} else {
+	    objectDictionary[@"attributes"] = CFBridgingRelease(DefaultTraceCallback((__bridge CFDictionaryRef)attributes));
+	}
+    }
+
+    os_log_debug(logger, "%@: %u, %@, %@", message, sessionID, source, objectDictionary);
+}
+
 static void GSSCred_peer_event_handler(struct peer *peer, xpc_object_t event)
 {
     dispatch_assert_queue(runQueue);
@@ -256,7 +280,7 @@ static void GSSCred_peer_event_handler(struct peer *peer, xpc_object_t event)
 	}
 	
 	assert(type == XPC_TYPE_DICTIONARY);
-	
+
 	/*
 	 * Check if we are impersonating a different bundle
 	 */
@@ -269,7 +293,16 @@ static void GSSCred_peer_event_handler(struct peer *peer, xpc_object_t event)
 		    peer->bundleID = CFRetain(bundle);
 		    peer->needsManagedAppCheck = true;
 		    peer->isManagedApp = false;
-		    os_log_debug(GSSOSLog(), "impersonating app: %s", CFStringGetCStringPtr(peer->bundleID, kCFStringEncodingUTF8));
+#if TARGET_OS_OSX
+		    size_t tokenLength;
+		    const void *data = xpc_dictionary_get_data(event, "impersonate_token", &tokenLength);
+		    if (tokenLength >= sizeof(audit_token_t)) {
+			audit_token_t impersonate_token = { 0 };
+			memcpy(&impersonate_token, data, sizeof(audit_token_t));
+			peer->auditToken = impersonate_token;
+		    }
+#endif
+		    os_log_debug(GSSOSLog(), "impersonating app: %s, %d", CFStringGetCStringPtr(peer->bundleID, kCFStringEncodingUTF8), (int)audit_token_to_pid(peer->auditToken));
 		} else {
 		    xpc_connection_cancel(peer->peer);
 		    CFRELEASE_NULL(bundle);
@@ -280,20 +313,11 @@ static void GSSCred_peer_event_handler(struct peer *peer, xpc_object_t event)
 		CFRELEASE_NULL(bundle);
 	    }
 	}
-	//the bundle id above should be used along with audit token for impersonation.  The code below is to prevent a client from assigning only the audittoken and have it be accepted.
-#if TARGET_OS_OSX
-	size_t tokenLength;
-	const void *data = xpc_dictionary_get_data(event, "impersonate_token", &tokenLength);
-	if (tokenLength >= sizeof(audit_token_t)) {
-	    audit_token_t impersonate_token = { 0 };
-	    memcpy(&impersonate_token, data, sizeof(audit_token_t));
-	    if (!HeimCredGlobalCTX.hasEntitlement(peer, "com.apple.private.accounts.bundleidspoofing")) {
-		xpc_connection_cancel(peer->peer);
-		return;
-	    }
-	    
-	}
-#endif
+
+	//debug trace printing
+	NSString *source = [NSString stringWithFormat:@"%@ (%@)", peer->callingAppBundleID, peer->bundleID];
+	debugTrace(GSSOSLog(), event, peer->session->session, source, @"Request received");
+
 	const char *cmd = xpc_dictionary_get_string(event, "command");
 	if (cmd == NULL) {
 	    os_log_error(GSSOSLog(), "peer sent invalid no command");
@@ -336,12 +360,22 @@ static void GSSCred_peer_event_handler(struct peer *peer, xpc_object_t event)
 	} else if (strcmp(cmd, "doauth") == 0) {
 	    reply = xpc_dictionary_create_reply(event);
 	    do_Auth(peer, event, reply);
+	} else if (strcmp(cmd, "doscram") == 0) {
+	    reply = xpc_dictionary_create_reply(event);
+	    do_Scram(peer, event, reply);
+	} else if (strcmp(cmd, "add-challenge") == 0) {
+	    reply = xpc_dictionary_create_reply(event);
+	    do_AddChallenge(peer, event, reply);
+	} else if (strcmp(cmd, "check-challenge") == 0) {
+	    reply = xpc_dictionary_create_reply(event);
+	    do_CheckChallenge(peer, event, reply);
 	} else {
 	    os_log_error(GSSOSLog(), "peer sent invalid command %s", cmd);
 	    xpc_connection_cancel(peer->peer);
 	}
 	
 	if (reply) {
+	    debugTrace(GSSOSLog(), reply, peer->session->session, source, @"Reply to be sent");
 	    xpc_connection_send_message(peer->peer, reply);
 	}
 	
@@ -371,7 +405,10 @@ static void GSSCredHelper_peer_event_handler(GSSHelperPeer *peer, xpc_object_t e
 	}
 	
 	assert(type == XPC_TYPE_DICTIONARY);
-	
+
+	//debug trace printing
+	debugTrace(GSSHelperOSLog(), event, peer.session, peer.bundleIdentifier, @"Request received");
+
 	const char *cmd = xpc_dictionary_get_string(event, "command");
 	if (cmd == NULL) {
 	    os_log_error(GSSHelperOSLog(), "peer sent invalid no command");
@@ -387,6 +424,7 @@ static void GSSCredHelper_peer_event_handler(GSSHelperPeer *peer, xpc_object_t e
 	}
 
 	if (reply) {
+	    debugTrace(GSSHelperOSLog(), reply, peer.session, peer.bundleIdentifier, @"Reply to be sent");
 	    xpc_connection_send_message(peer.conn, reply);
 	}
     }
@@ -444,13 +482,14 @@ static void GSSCred_event_handler(xpc_connection_t peerconn)
 	struct peer *peer;
 	
 	xpc_type_t type = xpc_get_type(peerconn);
-	if (type == XPC_TYPE_ERROR)
+	if (type != XPC_TYPE_CONNECTION)
 	    return;
 	
 	peer = calloc(1, sizeof(*peer));
 	heim_assert(peer != NULL, "out of memory");
 	
 	peer->peer = peerconn;
+	xpc_connection_get_audit_token(peerconn, &peer->auditToken);
 	peer->bundleID = CopySigningIdentitier(peerconn);
 	if (peer->bundleID == NULL) {
 	    char path[MAXPATHLEN];
@@ -458,7 +497,7 @@ static void GSSCred_event_handler(xpc_connection_t peerconn)
 	    if (proc_pidpath(getpid(), path, sizeof(path)) <= 0)
 		path[0] = '\0';
 	    
-	    os_log_error(GSSOSLog(), "client[pid-%d] \"%s\" is not signed", (int)xpc_connection_get_pid(peerconn), path);
+	    os_log_error(GSSOSLog(), "client[pid-%d] \"%s\" is not signed", (int)audit_token_to_pid(peer->auditToken), path);
 #if (TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR)
 	    free(peer);
 	    xpc_connection_cancel(peerconn);
@@ -469,14 +508,15 @@ static void GSSCred_event_handler(xpc_connection_t peerconn)
 #endif
 	}
 	peer->callingAppBundleID = CFRetain(peer->bundleID);
-	os_log_debug(GSSOSLog(), "new connection from %@",  peer->callingAppBundleID);
 	if (HeimCredGlobalCTX.useUidMatching) {
 	    peer->session = HeimCredCopySession(-1);
 	} else {
 	    peer->session = HeimCredCopySession(HeimCredGlobalCTX.getAsid(peerconn));
 	}
 	heim_assert(peer->session != NULL, "out of memory");
-	
+
+	os_log_debug(GSSOSLog(), "new connection from %@, asid: %u",  peer->callingAppBundleID, peer->session->session);
+
 	peer->needsManagedAppCheck = true;
 	peer->isManagedApp = false;
 	peer->access_status = IAKERB_NOT_CHECKED;
@@ -623,6 +663,19 @@ static time_t getCredRenewInterval(void)
 }
 
 static bool
+getDisableNTLMReflectionDetection(void)
+{
+    static bool disableReflection = false;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+	NSNumber *value = (__bridge NSNumber *)HeimCredGlobalCTX.getValueFromPreferences(CFSTR("disable-ntlm-reflection-detection"));
+	disableReflection = value.boolValue;
+    });
+    return disableReflection;
+
+}
+
+static bool
 sessionExists(pid_t asid)
 {
 #if TARGET_OS_IPHONE
@@ -760,8 +813,12 @@ int main(int argc, const char *argv[])
 
 #if TARGET_OS_OSX
     enterSandbox();
+#else
+    _set_user_dir_suffix("com.apple.GSSCred");
 #endif
-    
+
+    NS_VALID_UNTIL_END_OF_SCOPE dispatch_source_t sigTermSource;
+
     @autoreleasepool {
 	/* Tell logd we're special */
 	
@@ -784,6 +841,7 @@ int main(int argc, const char *argv[])
 	HeimCredGlobalCTX.finalFunction = final_func;
 	HeimCredGlobalCTX.notifyCaches = notifyChangedCaches;
 	HeimCredGlobalCTX.renewInterval = getCredRenewInterval();
+	HeimCredGlobalCTX.disableNTLMReflectionDetection = getDisableNTLMReflectionDetection();
 	HeimCredGlobalCTX.gssCredHelperClientClass = GSSCredXPCHelperClient.class;
 	HeimCredGlobalCTX.executeOnRunQueue = executeOnRunQueue;
 	
@@ -800,7 +858,9 @@ int main(int argc, const char *argv[])
 	_HeimCredRegisterConfiguration();
 	_HeimCredRegisterKerberos();
 	_HeimCredRegisterNTLM();
+	_HeimCredRegisterNTLMReflection();
 	_HeimCredRegisterKerberosAcquireCred();
+	_HeimCredRegisterSCRAM();
 	
 	CFRELEASE_NULL(HeimCredCTX.globalSchema);
 	
@@ -823,7 +883,7 @@ int main(int argc, const char *argv[])
 	    os_log_debug(GSSHelperOSLog(), "Starting with instance id: %s", instanceId);
 	    uuid_t sessionUUID;
 	    if (uuid_parse(instanceId, (void *)&sessionUUID) != 0) {
-		os_log_error(GSSOSLog(), "can't parse LAUNCH_ENV_INSTANCEID as a uuid");
+		os_log_error(GSSHelperOSLog(), "can't parse LAUNCH_ENV_INSTANCEID as a uuid");
 		return EPERM;
 	    }
 	    
@@ -887,6 +947,26 @@ int main(int argc, const char *argv[])
     } else {
 	os_log_info(GSSOSLog(), "Starting run loop");
     }
+
+    // exit on SIGTERM to avoid shutdown stall
+    sigTermSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, runQueue);
+    dispatch_source_set_event_handler(sigTermSource, ^{
+	os_log((startedWithInstanceID ? GSSHelperOSLog() : GSSOSLog()), "Got SIGTERM, shutting down");
+
+	if (HeimCredCTX.flushPending) {
+	    os_log((startedWithInstanceID ? GSSHelperOSLog() : GSSOSLog()), "Saving cached credentials");
+	    storeCredCache();
+	}
+
+#ifndef DEBUG
+	// In debug builds, it is useful to debug whether process really got idle-clean as a reaction to SIGTERM.
+	// Theoretically, we could just terminate always as we don't need (yet) any state to be persisted at the moment of shutdown.
+	exit(EXIT_SUCCESS);
+#endif
+    });
+
+    dispatch_activate(sigTermSource);
+    signal(SIGTERM, SIG_IGN);
 
     [[NSRunLoop currentRunLoop] run];
     

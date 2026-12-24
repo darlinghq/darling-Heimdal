@@ -83,6 +83,9 @@ if sudo -n true ; then
     sudo defaults write /Library/Preferences/.GlobalPreferences GSSDebugLevel -int 20;
     sudo defaults write /Library/Preferences/.GlobalPreferences KerberosDebugLevel -int 20
     sudo log config --mode "level:debug,persist:debug" --subsystem com.apple.Heimdal
+    sudo defaults write /Library/Preferences/com.apple.GSS.NTLM 'NTLM session key' -bool true
+    sudo defaults write /Library/Preferences/com.apple.Kerberos logging -dict-add kcm '0-/OSLOG:normal:'
+    sudo defaults write /Library/Preferences/com.apple.Kerberos logging -dict-add digest-service '0-/OSLOG:normal:'
 
     sudo killall -9 kcm digest-service kdc GSSCred
 else
@@ -94,6 +97,9 @@ else
     defaults write /Library/Preferences/.GlobalPreferences GSSDebugLevel -int 20
     defaults write /Library/Preferences/.GlobalPreferences KerberosDebugLevel -int 20
     log config --mode "level:debug,persist:debug" --subsystem com.apple.Heimdal
+    defaults write /Library/Preferences/com.apple.GSS.NTLM 'NTLM session key' -bool true
+    defaults write /Library/Preferences/com.apple.Kerberos logging -dict-add kcm '0-/OSLOG:normal:'
+    defaults write /Library/Preferences/com.apple.Kerberos logging -dict-add digest-service '0-/OSLOG:normal:'
 
     killall -9 kcm digest-service kdc GSSCred
 fi
@@ -123,7 +129,7 @@ for a in test_scram test_ntlm ; do
 done
 
 # asn1
-for a in check-der check-gen ; do
+for a in check-der check-gen check-ber; do
     run_test $a /usr/local/libexec/heimdal/bin/$a
 done
 
@@ -163,7 +169,7 @@ if sudo -n true ; then
 
     trap "sudo launchctl load /System/Library/LaunchDaemons/com.apple.Kerberos.kdc.plist" SIGINT EXIT
 
-    for a in check-apple-lkdc check-apple-hodadmin check-server-hodadmin check-apple-od ; do
+    for a in check-apple-lkdc check-apple-hodadmin check-server-hodadmin check-apple-od check-apple-plugins ; do
 	run_test $a sudo /usr/local/libexec/heimdal/tests/apple/$a
     done
 
@@ -187,7 +193,8 @@ fi
 # check apple non root
 # check-apple-netlogon -- <rdar://problem/16389320> re-enabled netlogon tests
 # check-apple-ad -- <rdar://problem/20488983> renabled check-apple-ad tests
-for a in check-apple-ad check-apple-dump check-apple-mitdump check-apple-acquire ; do
+# check-apple-acquire - disbled until CEAD is available
+for a in check-apple-ad check-apple-dump check-apple-mitdump  ; do
     run_test $a /usr/local/libexec/heimdal/tests/apple/$a
 done
 for a in test_export ; do

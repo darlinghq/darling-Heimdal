@@ -188,7 +188,6 @@ add_darling_static_library(heim_krb5 FAT SOURCES
 	lib/krb5/set_default_realm.c
 	lib/krb5/sock_principal.c
 	lib/krb5/stat-kerberos.m
-	lib/krb5/stat.m
 	lib/krb5/store_emem.c
 	lib/krb5/store_fd.c
 	lib/krb5/store_mem.c

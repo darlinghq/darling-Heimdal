@@ -37,6 +37,11 @@
 #include <heimcred-const.h>
 #undef HEIMCRED_CONST
 
+#define CFRELEASE_NULL(x) do { if (x!=NULL) { CFRelease(x); x = NULL; } } while(0)
+
+#if HEIMCRED_SERVER
+struct peer;
+#endif
 /*
  *
  */
@@ -100,6 +105,15 @@ HeimCredDoAuth(HeimCredRef cred, CFDictionaryRef attributes, CFErrorRef *error);
 bool
 HeimCredDeleteAll(CFStringRef altDSID, CFErrorRef *error);
 
+bool
+HeimCredAddNTLMChallenge(uint8_t chal[8]);
+
+bool
+HeimCredCheckNTLMChallenge(uint8_t challenge[8]);
+
+CFDictionaryRef
+HeimCredDoSCRAM(HeimCredRef cred, CFDictionaryRef attributes, CFErrorRef *error);
+
 /*
  * Only valid client side
  */
@@ -121,21 +135,13 @@ HeimCredGetImpersonateAuditToken(void) API_AVAILABLE(macos(10.16));
 void
 _HeimCredResetLocalCache(void);
 
+#if HEIMCRED_SERVER
 /*
  * Only valid server side side
  */
-typedef CFDictionaryRef (*HeimCredAuthCallback)(HeimCredRef, CFDictionaryRef);
 typedef CFTypeRef (*HeimCredStatusCallback)(HeimCredRef);
 typedef void (*HeimCredNotifyCaches)(void);
-
-void
-_HeimCredRegisterMech(CFStringRef mech,
-		      CFSetRef publicAttributes,
-		      HeimCredStatusCallback statusCallback,
-		      HeimCredAuthCallback authCallback,
-		      HeimCredNotifyCaches notifyCaches,
-		      bool readRestricted,
-		      CFArrayRef readOnlyCommands);
+typedef CFDictionaryRef(*HeimCredTraceCallback)(CFDictionaryRef);
 
 void
 _HeimCredRegisterKerberos(void);
@@ -144,11 +150,18 @@ void
 _HeimCredRegisterNTLM(void);
 
 void
+_HeimCredRegisterNTLMReflection(void);
+
+void
+_HeimCredRegisterSCRAM(void);
+
+void
 _HeimCredRegisterKerberosAcquireCred(void);
 
 CFMutableDictionaryRef
 _HeimCredCreateBaseSchema(CFStringRef objectType);
 
+#endif /* HEIMCRED_SERVER */
 /*
 typedef struct HeimAuth_s *HeimAuthRef;
 
